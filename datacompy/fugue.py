@@ -776,7 +776,12 @@ def _distributed_compare(
             data = pd.DataFrame(cols)
             gp = pd.util.hash_pandas_object(df[hash_cols], index=False).mod(bucket)
             for k, sub in data.groupby(gp, as_index=False, group_keys=False):
-                yield {"key": k, "left": left, "data": pickle.dumps(sub)}
+                table = pa.Table.from_pandas(sub)
+                sink = pa.BufferOutputStream()
+                writer = pa.ipc.new_stream(sink, table.schema)
+                writer.write_table(table)
+                writer.close()
+                yield {"key": k, "left": left, "data": sink.getvalue().to_pybytes()}
 
     ser = fa.union(
         fa.transform(
@@ -797,11 +802,17 @@ def _distributed_compare(
     def _deserialize(
         df: List[Dict[str, Any]], left: bool, schema: Schema
     ) -> pd.DataFrame:
-        arr = [pickle.loads(r["data"]) for r in df if r["left"] == left]
-        if len(arr) > 0:
+        import pyarrow.ipc as ipc
+
+        tables = []
+        for r in df:
+            if r["left"] == left:
+                reader = ipc.open_stream(pa.py_buffer(r["data"]))
+                tables.append(reader.read_all().to_pandas())
+        if len(tables) > 0:
             return cast(
                 pd.DataFrame,
-                pd.concat(arr).sort_values(schema.names).reset_index(drop=True),
+                pd.concat(tables).sort_values(schema.names).reset_index(drop=True),
             )
         # The following is how to construct an empty pandas dataframe with
         # the correct schema, it avoids pandas schema inference which is wrong.
