@@ -29,6 +29,7 @@ import numpy as np
 import polars as pl
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -209,6 +210,20 @@ class PolarsCompare(BaseCompare):
         This method will log out information about what is different between
         the two dataframes, and will also return a boolean.
         """
+        log_audit_event(
+            actor="system",
+            action="DATAFRAME_COMPARISON_STARTED",
+            resource="compare:polars",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "df1_row_count": len(self.df1),
+                "df2_row_count": len(self.df2),
+                "df1_column_count": len(self.df1.columns),
+                "df2_column_count": len(self.df2.columns),
+            },
+        )
         LOG.debug("Checking equality")
         if self.df1.equals(self.df2):
             LOG.info("df1 Polars.DataFrame.equals df2")
@@ -233,6 +248,17 @@ class PolarsCompare(BaseCompare):
             LOG.info("df1 matches df2")
         else:
             LOG.info("df1 does not match df2")
+        log_audit_event(
+            actor="system",
+            action="DATAFRAME_COMPARISON_COMPLETED",
+            resource="compare:polars",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "matches": self.matches(),
+            },
+        )
 
     def df1_unq_columns(self) -> OrderedSet[str]:
         """Get columns that are unique to df1."""
@@ -265,6 +291,17 @@ class PolarsCompare(BaseCompare):
         - The method assumes that `self.df1`, `self.df2`, and `self.join_columns`
           are properly initialized before calling this method.
         """
+        log_audit_event(
+            actor="system",
+            action="DATA_MERGE_STARTED",
+            resource="merge:polars",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "join_columns": self.join_columns,
+            },
+        )
         params: Dict[str, Any]
         LOG.debug("Outer joining")
 
@@ -350,6 +387,17 @@ class PolarsCompare(BaseCompare):
         self.intersect_rows = outer_join.filter(outer_join["_merge"] == "both")
         LOG.info(
             f"Number of rows in df1 and df2 (not necessarily equal): {len(self.intersect_rows)}"
+        )
+        log_audit_event(
+            actor="system",
+            action="DATA_MERGE_COMPLETED",
+            resource="merge:polars",
+            outcome="success",
+            metadata={
+                "df1_unique_rows": len(self.df1_unq_rows),
+                "df2_unique_rows": len(self.df2_unq_rows),
+                "intersect_rows": len(self.intersect_rows),
+            },
         )
 
     def _intersect_compare(self, ignore_spaces: bool, ignore_case: bool) -> None:
@@ -875,9 +923,32 @@ class PolarsCompare(BaseCompare):
 
         # Render the main report
         report = render(template_name, **template_data)
+        log_audit_event(
+            actor="system",
+            action="REPORT_GENERATED",
+            resource="report:polars",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "sample_count": sample_count,
+                "column_count": column_count,
+            },
+        )
 
         if html_file:
             save_html_report(report, html_file)
+            log_audit_event(
+                actor="system",
+                action="REPORT_EXPORTED",
+                resource=f"export:html:{html_file}",
+                outcome="success",
+                metadata={
+                    "html_file": html_file,
+                    "df1_name": self.df1_name,
+                    "df2_name": self.df2_name,
+                },
+            )
 
         return report
 
