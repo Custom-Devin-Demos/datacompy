@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -148,6 +149,18 @@ class Compare(BaseCompare):
         self.intersect_rows: pd.DataFrame
         self.column_stats: List[Dict[str, Any]] = []
         self._compare(ignore_spaces=ignore_spaces, ignore_case=ignore_case)
+        log_audit_event(
+            actor="system",
+            action="DATAFRAME_COMPARE",
+            resource=f"compare:{self.df1_name}_vs_{self.df2_name}",
+            outcome="success",
+            metadata={
+                "df1_shape": list(self.df1.shape),
+                "df2_shape": list(self.df2.shape),
+                "join_columns": self.join_columns,
+                "on_index": self.on_index,
+            },
+        )
 
     @property
     def df1(self) -> pd.DataFrame:
@@ -912,6 +925,13 @@ class Compare(BaseCompare):
 
         if html_file:
             save_html_report(report, html_file)
+            log_audit_event(
+                actor="system",
+                action="REPORT_EXPORT",
+                resource=f"file:{html_file}",
+                outcome="success",
+                metadata={"format": "html"},
+            )
 
         return report
 
