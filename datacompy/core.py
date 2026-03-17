@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -147,6 +148,20 @@ class Compare(BaseCompare):
         self.df2_unq_rows: pd.DataFrame
         self.intersect_rows: pd.DataFrame
         self.column_stats: List[Dict[str, Any]] = []
+        log_audit_event(
+            actor="system",
+            action="COMPARE_INIT",
+            resource="dataframe:comparison",
+            outcome="success",
+            metadata={
+                "df1_name": df1_name,
+                "df2_name": df2_name,
+                "df1_shape": list(df1.shape),
+                "df2_shape": list(df2.shape),
+                "join_columns": self.join_columns,
+                "on_index": self.on_index,
+            },
+        )
         self._compare(ignore_spaces=ignore_spaces, ignore_case=ignore_case)
 
     @property
@@ -245,10 +260,23 @@ class Compare(BaseCompare):
         LOG.debug("Merging dataframes")
         self._dataframe_merge(ignore_spaces)
         self._intersect_compare(ignore_spaces, ignore_case)
-        if self.matches():
+        match_result = self.matches()
+        if match_result:
             LOG.info("df1 matches df2")
         else:
             LOG.info("df1 does not match df2")
+        log_audit_event(
+            actor="system",
+            action="COMPARE_COMPLETE",
+            resource="dataframe:comparison",
+            outcome="success",
+            metadata={
+                "matches": match_result,
+                "common_columns": len(self.intersect_columns()),
+                "df1_unique_rows": len(self.df1_unq_rows),
+                "df2_unique_rows": len(self.df2_unq_rows),
+            },
+        )
 
     def df1_unq_columns(self) -> OrderedSet[str]:
         """Get columns that are unique to df1."""
@@ -910,8 +938,26 @@ class Compare(BaseCompare):
         # Render the main report
         report = render(template_name, **template_data)
 
+        log_audit_event(
+            actor="system",
+            action="REPORT_GENERATE",
+            resource="report:comparison",
+            outcome="success",
+            metadata={
+                "sample_count": sample_count,
+                "column_count": column_count,
+                "has_html_output": html_file is not None,
+            },
+        )
+
         if html_file:
             save_html_report(report, html_file)
+            log_audit_event(
+                actor="system",
+                action="REPORT_EXPORT",
+                resource=f"file:{html_file}",
+                outcome="success",
+            )
 
         return report
 
