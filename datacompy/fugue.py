@@ -23,6 +23,7 @@ from typing import Any, Callable, Dict, Iterable, List, Tuple, cast
 import pandas as pd
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import df_to_str, render, save_html_report
 from datacompy.core import Compare
 from datacompy.utility import check_module_available
@@ -666,6 +667,19 @@ def report(
     if html_file:
         save_html_report(rpt, html_file)
 
+    log_audit_event(
+        actor="system",
+        action="REPORT_GENERATED",
+        resource="fugue.report",
+        outcome="success",
+        metadata={
+            "df1_name": df1_name,
+            "df2_name": df2_name,
+            "sample_count": sample_count,
+            "html_file": html_file,
+        },
+    )
+
     return rpt
 
 
@@ -730,6 +744,18 @@ def _distributed_compare(
     List[Any]
         Returns the list of objects returned from the return_obj_func
     """
+    log_audit_event(
+        actor="system",
+        action="DISTRIBUTED_COMPARE_INITIATED",
+        resource="_distributed_compare",
+        outcome="success",
+        metadata={
+            "df1_name": df1_name,
+            "df2_name": df2_name,
+            "parallelism": parallelism,
+            "strict_schema": strict_schema,
+        },
+    )
     tdf1 = fa.as_fugue_df(df1)
     tdf2 = fa.as_fugue_df(df2)
 

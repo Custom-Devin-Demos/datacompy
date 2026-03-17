@@ -28,6 +28,7 @@ import numpy as np
 import pandas as pd
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -148,6 +149,19 @@ class Compare(BaseCompare):
         self.intersect_rows: pd.DataFrame
         self.column_stats: List[Dict[str, Any]] = []
         self._compare(ignore_spaces=ignore_spaces, ignore_case=ignore_case)
+        log_audit_event(
+            actor="system",
+            action="COMPARISON_INITIATED",
+            resource="Compare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "df1_shape": list(self.df1.shape),
+                "df2_shape": list(self.df2.shape),
+                "join_columns": self.join_columns,
+            },
+        )
 
     @property
     def df1(self) -> pd.DataFrame:
@@ -189,6 +203,13 @@ class Compare(BaseCompare):
         """
         dataframe = getattr(self, index)
         if not isinstance(dataframe, pd.DataFrame):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="Compare",
+                outcome="failure",
+                metadata={"reason": f"{index} is not a pandas DataFrame"},
+            )
             raise TypeError(f"{index} must be a pandas DataFrame")
 
         if cast_column_names_lower:
@@ -200,11 +221,25 @@ class Compare(BaseCompare):
         # Check if join_columns are present in the dataframe
         if not set(self.join_columns).issubset(set(dataframe.columns)):
             missing_cols = set(self.join_columns) - set(dataframe.columns)
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="Compare",
+                outcome="failure",
+                metadata={"reason": "missing join columns", "missing": list(missing_cols)},
+            )
             raise ValueError(
                 f"{index} must have all columns from join_columns: {missing_cols}"
             )
 
         if len(set(dataframe.columns)) < len(dataframe.columns):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="Compare",
+                outcome="failure",
+                metadata={"reason": "duplicate column names"},
+            )
             raise ValueError(f"{index} must have unique column names")
 
         if self.on_index:
@@ -912,6 +947,19 @@ class Compare(BaseCompare):
 
         if html_file:
             save_html_report(report, html_file)
+
+        log_audit_event(
+            actor="system",
+            action="REPORT_GENERATED",
+            resource="Compare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "sample_count": sample_count,
+                "html_file": html_file,
+            },
+        )
 
         return report
 
