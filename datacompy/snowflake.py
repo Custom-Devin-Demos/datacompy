@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Union, cast
 
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -179,6 +180,19 @@ class SnowflakeCompare(BaseCompare):
         self.intersect_rows: sp.DataFrame
         self.column_stats: List[Dict[str, Any]] = []
         self._compare(ignore_spaces=ignore_spaces)
+        log_audit_event(
+            actor="system",
+            action="COMPARISON_INITIATED",
+            resource="SnowflakeCompare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "df1_columns": len(self.df1.columns),
+                "df2_columns": len(self.df2.columns),
+                "join_columns": self.join_columns,
+            },
+        )
 
     @property
     def df1(self) -> "sp.DataFrame":
@@ -238,6 +252,13 @@ class SnowflakeCompare(BaseCompare):
         """
         df = getattr(self, index)
         if not isinstance(df, sp.DataFrame):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SnowflakeCompare",
+                outcome="failure",
+                metadata={"reason": f"{df_name} is not a Snowpark DataFrame"},
+            )
             raise TypeError(f"{df_name} must be a valid sp.Dataframe")
 
         # force all columns to be non-case-sensitive
@@ -262,8 +283,22 @@ class SnowflakeCompare(BaseCompare):
 
         df = getattr(self, index)  # refresh
         if not set(self.join_columns).issubset(set(df.columns)):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SnowflakeCompare",
+                outcome="failure",
+                metadata={"reason": "missing join columns"},
+            )
             raise ValueError(f"{df_name} must have all columns from join_columns")
         if len(set(df.columns)) < len(df.columns):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SnowflakeCompare",
+                outcome="failure",
+                metadata={"reason": "duplicate column names"},
+            )
             raise ValueError(f"{df_name} must have unique column names")
 
         if df.drop_duplicates(self.join_columns).count() < df.count():
@@ -1045,6 +1080,19 @@ class SnowflakeCompare(BaseCompare):
 
         if html_file:
             save_html_report(report, html_file)
+
+        log_audit_event(
+            actor="system",
+            action="REPORT_GENERATED",
+            resource="SnowflakeCompare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "sample_count": sample_count,
+                "html_file": html_file,
+            },
+        )
 
         return report
 

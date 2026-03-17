@@ -29,6 +29,8 @@ from typing import Any, Dict
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
+
 LOG = logging.getLogger(__name__)
 
 
@@ -308,6 +310,13 @@ def save_html_report(report: str, html_file: str | Path) -> None:
     html_content = f"""<html><head><title>DataComPy Report</title></head><body><pre>{report}</pre></body></html>"""
     # Save the HTML file
     html_file.write_text(html_content, encoding="utf-8")
+    log_audit_event(
+        actor="system",
+        action="HTML_REPORT_EXPORTED",
+        resource=str(html_file),
+        outcome="success",
+        metadata={"file_path": str(html_file)},
+    )
 
 
 def df_to_str(df: Any, sample_count: int | None = None, on_index: bool = False) -> str:

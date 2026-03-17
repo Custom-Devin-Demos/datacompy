@@ -28,6 +28,7 @@ from typing import Any, Dict, List, Tuple
 import pandas as pd
 from ordered_set import OrderedSet
 
+from datacompy.audit_logging import log_audit_event
 from datacompy.base import (
     BaseCompare,
     _validate_tolerance_parameter,
@@ -195,6 +196,19 @@ class SparkSQLCompare(BaseCompare):
         self.intersect_rows: pyspark.sql.DataFrame
         self.column_stats: List = []
         self._compare(ignore_spaces=ignore_spaces, ignore_case=ignore_case)
+        log_audit_event(
+            actor="system",
+            action="COMPARISON_INITIATED",
+            resource="SparkSQLCompare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "df1_columns": len(self.df1.columns),
+                "df2_columns": len(self.df2.columns),
+                "join_columns": self.join_columns,
+            },
+        )
 
     @property
     def df1(self) -> "pyspark.sql.DataFrame":
@@ -242,6 +256,13 @@ class SparkSQLCompare(BaseCompare):
         instances = (pyspark.sql.DataFrame, pyspark.sql.connect.dataframe.DataFrame)
 
         if not isinstance(dataframe, instances):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SparkSQLCompare",
+                outcome="failure",
+                metadata={"reason": f"{index} is not a Spark DataFrame"},
+            )
             raise TypeError(
                 f"{index} must be a pyspark.sql.DataFrame or pyspark.sql.connect.dataframe.DataFrame (Spark 3.4.0 and above)"
             )
@@ -260,11 +281,25 @@ class SparkSQLCompare(BaseCompare):
         dataframe = getattr(self, index)  # refresh
         if not set(self.join_columns).issubset(set(dataframe.columns)):
             missing_cols = set(self.join_columns) - set(dataframe.columns)
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SparkSQLCompare",
+                outcome="failure",
+                metadata={"reason": "missing join columns", "missing": list(missing_cols)},
+            )
             raise ValueError(
                 f"{index} must have all columns from join_columns: {missing_cols}"
             )
 
         if len(set(dataframe.columns)) < len(dataframe.columns):
+            log_audit_event(
+                actor="system",
+                action="SCHEMA_VALIDATION_FAILED",
+                resource="SparkSQLCompare",
+                outcome="failure",
+                metadata={"reason": "duplicate column names"},
+            )
             raise ValueError(f"{index} must have unique column names")
 
         if (
@@ -1057,6 +1092,19 @@ class SparkSQLCompare(BaseCompare):
 
         if html_file:
             save_html_report(report, html_file)
+
+        log_audit_event(
+            actor="system",
+            action="REPORT_GENERATED",
+            resource="SparkSQLCompare",
+            outcome="success",
+            metadata={
+                "df1_name": self.df1_name,
+                "df2_name": self.df2_name,
+                "sample_count": sample_count,
+                "html_file": html_file,
+            },
+        )
 
         return report
 
